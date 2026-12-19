@@ -1,0 +1,187 @@
+---
+- name: Создать ВМ из готового образа
+  hosts: controller
+  gather_facts: false
+  vars_files: [variables.yml]
+  tasks:
+    - name: Проверить заполнение переменных
+      ansible.builtin.assert:
+        that:
+          - folder_id | length > 0
+          - subnet_id | length > 0
+          - image_id | length > 0
+          - not image_id.startswith('REPLACE_')
+          - not subnet_id.startswith('REPLACE_')
+          - vm_name is match('^[a-z][a-z0-9-]+[a-z0-9]$')
+
+    - name: Проверить доступность образа
+      ansible.builtin.command:
+        argv: [yc, compute, image, get, --id, '{{ image_id }}', --format, json]
+      register: image_info
+      changed_when: false
+
+    - name: Проверить принадлежность образа лабораторной
+      ansible.builtin.assert:
+        that:
+          - (image_info.stdout | from_json).folder_id == folder_id
+          - (image_info.stdout | from_json).family == 'lab13-dorosev'
+          - (image_info.stdout | from_json).status == 'READY'
+
+    - name: Получить список ВМ
+      ansible.builtin.command:
+        argv: [yc, compute, instance, list, --folder-id, '{{ folder_id }}', --format, json]
+      register: instance_list
+      changed_when: false
+
+    - name: Найти ВМ по имени
+      ansible.builtin.set_fact:
+        existing_vms: '{{ instance_list.stdout | from_json | selectattr("name", "equalto", vm_name) | list }}'
+
+    - name: Проверить, что найденная ВМ относится к этой работе
+      ansible.builtin.assert:
+        that:
+          - existing_vms | length <= 1
+          - existing_vms | length == 0 or (existing_vms[0].labels | default({})).get('lab') == 'pr13'
+
+    - name: Создать ВМ только при её отсутствии
+      ansible.builtin.command:
+        argv:
+          - yc
+          - compute
+          - instance
+          - create
+          - --folder-id
+          - '{{ folder_id }}'
+          - --name
+          - '{{ vm_name }}'
+          - --zone
+          - '{{ zone }}'
+          - --labels
+          - lab=pr13,student=dorosev
+          - --cores
+          - '2'
+          - --memory
+          - 2GB
+          - --core-fraction
+          - '20'
+          - --network-interface
+          - 'subnet-id={{ subnet_id }},nat-ip-version=ipv4'
+          - --create-boot-disk
+          - 'image-id={{ image_id }},size=10,type=network-hdd,auto-delete=true'
+          - --ssh-key
+          - '{{ ssh_public_key }}'
+          - --format
+          - json
+      when: existing_vms | length == 0
+      changed_when: true
+
+    - name: Получить параметры ВМ
+      ansible.builtin.command:
+        argv: [yc, compute, instance, get, --folder-id, '{{ folder_id }}', --name, '{{ vm_name }}', --format, json]
+      register: instance_info
+      changed_when: false
+
+    - name: Сохранить параметры ВМ
+      ansible.builtin.set_fact:
+        vm: '{{ instance_info.stdout | from_json }}'
+
+    - name: Получить параметры загрузочного диска
+      ansible.builtin.command:
+        argv: [yc, compute, disk, get, --id, '{{ vm.boot_disk.disk_id }}', --format, json]
+      register: disk_info
+      changed_when: false
+
+    - name: Проверить образ загрузочного диска
+      ansible.builtin.assert:
+        that:
+          - (disk_info.stdout | from_json).source_image_id == image_id
+        fail_msg: ВМ уже существует, но создана из другого образа. Автоматическая замена отключена.
+
+    - name: Запустить остановленную ВМ
+      ansible.builtin.command:
+        argv: [yc, compute, instance, start, --id, '{{ vm.id }}']
+      when: vm.status == 'STOPPED'
+      changed_when: true
+
+    - name: Дождаться работающей ВМ
+      ansible.builtin.command:
+        argv: [yc, compute, instance, get, --id, '{{ vm.id }}', --format, json]
+      register: running_vm
+      until: (running_vm.stdout | from_json).status == 'RUNNING'
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: Создать каталог для known_hosts
+      ansible.builtin.file:
+        path: '{{ playbook_dir }}/.local'
+        state: directory
+        mode: '0700'
+
+    - name: Добавить ВМ в список узлов Ansible
+      ansible.builtin.add_host:
+        name: '{{ vm_name }}'
+        groups: application
+        ansible_host: '{{ (running_vm.stdout | from_json).network_interfaces[0].primary_v4_address.one_to_one_nat.address }}'
+        ansible_user: yc-user
+        ansible_ssh_private_key_file: '{{ ssh_private_key }}'
+        ansible_python_interpreter: /usr/bin/python3
+        ansible_ssh_common_args: '-F /dev/null -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={{ playbook_dir }}/.local/known_hosts'
+      changed_when: false
+
+    - name: Показать идентификаторы для отчёта
+      ansible.builtin.debug:
+        msg:
+          instance_id: '{{ vm.id }}'
+          boot_disk_id: '{{ vm.boot_disk.disk_id }}'
+          source_image_id: '{{ (disk_info.stdout | from_json).source_image_id }}'
+
+- name: Запустить службы готового образа и проверить приложение
+  hosts: application
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Дождаться подключения по SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+
+    - name: Включить автозапуск и запустить службы
+      ansible.builtin.systemd_service:
+        name: '{{ item }}'
+        enabled: true
+        state: started
+      loop: [lab13, nginx]
+
+    - name: Проверить страницу через Nginx
+      ansible.builtin.uri:
+        url: 'http://{{ ansible_host }}/'
+        status_code: 200
+        return_content: true
+      register: page
+      until: page.status == 200 and 'Антон Доросев' in page.content
+      retries: 12
+      delay: 5
+      delegate_to: localhost
+      become: false
+
+    - name: Перезагрузить ВМ при явном запросе проверки
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: verify_reboot | default(false) | bool
+
+    - name: Проверить HTTP после перезагрузки
+      ansible.builtin.uri:
+        url: 'http://{{ ansible_host }}/'
+        status_code: 200
+        return_content: true
+      register: after_reboot
+      until: after_reboot.status == 200 and 'Антон Доросев' in after_reboot.content
+      retries: 12
+      delay: 5
+      delegate_to: localhost
+      become: false
+      when: verify_reboot | default(false) | bool
+
+    - name: Показать адрес приложения
+      ansible.builtin.debug:
+        msg: 'Приложение доступно: http://{{ ansible_host }}/'

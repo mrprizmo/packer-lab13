@@ -1,0 +1,12 @@
+Локальные проверки подготовки, 19.12.2026
+Packer 1.16.3; плагины hashicorp/yandex 1.1.3 и hashicorp/ansible 1.1.6.
+Ansible Core 2.19.15, Flask 3.1.2.
+packer init .: оба плагина установлены.
+packer fmt -check .: код завершения 0.
+packer validate -syntax-only .: Syntax-only check passed. Everything looks okay.
+ansible-playbook -i inventory.ini build-image.yml --syntax-check: код завершения 0.
+ansible-playbook -i inventory.ini deploy.yml --syntax-check: код завершения 0.
+Предупреждение application ожидаемо: группа добавляется во время выполнения сценария.
+python check_app.py: HTTP 200, персональная страница и HTTP 404 проверены.
+
+Эти проверки не подтверждают сборку образа или работу ВМ в облаке.

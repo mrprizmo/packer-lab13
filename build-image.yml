@@ -1,0 +1,71 @@
+---
+- name: Подготовить образ приложения
+  hosts: all
+  become: true
+  tasks:
+    - name: Дождаться первичной настройки ОС
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Установить системные пакеты
+      ansible.builtin.apt:
+        name: [python3-venv, python3-packaging, nginx]
+        update_cache: true
+        state: present
+
+    - name: Создать пользователя приложения
+      ansible.builtin.user:
+        name: lab13
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Создать каталог приложения
+      ansible.builtin.file:
+        path: /opt/lab13
+        state: directory
+        mode: '0755'
+
+    - name: Установить Flask и Gunicorn в отдельное окружение
+      ansible.builtin.pip:
+        name: [Flask==3.1.2, gunicorn==23.0.0]
+        virtualenv: /opt/lab13/venv
+        virtualenv_command: python3 -m venv
+
+    - name: Скопировать приложение
+      ansible.builtin.copy:
+        src: app/app.py
+        dest: /opt/lab13/app.py
+        mode: '0644'
+
+    - name: Подготовить службу приложения
+      ansible.builtin.copy:
+        src: files/lab13.service
+        dest: /etc/systemd/system/lab13.service
+        mode: '0644'
+
+    - name: Настроить Nginx
+      ansible.builtin.copy:
+        src: files/nginx.conf
+        dest: /etc/nginx/sites-available/default
+        mode: '0644'
+
+    - name: Проверить настройки Nginx
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Остановить службы перед сохранением образа
+      ansible.builtin.systemd_service:
+        name: '{{ item }}'
+        state: stopped
+        enabled: false
+        daemon_reload: true
+      loop: [lab13, nginx]
+
+    - name: Очистить данные временной ВМ перед сохранением образа
+      ansible.builtin.shell: |
+        set -eu
+        cloud-init clean --logs --seed --machine-id
+        rm -f /home/ubuntu/.ssh/authorized_keys /root/.ssh/authorized_keys
+        rm -f /etc/ssh/ssh_host_*
+      changed_when: true

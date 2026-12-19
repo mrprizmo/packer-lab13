@@ -1,0 +1,17 @@
+[Unit]
+Description=Flask application for lab 13
+After=network.target
+
+[Service]
+User=lab13
+Group=lab13
+WorkingDirectory=/opt/lab13
+ExecStart=/opt/lab13/venv/bin/gunicorn --bind 127.0.0.1:8000 --workers 2 app:app
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

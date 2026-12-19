@@ -1,0 +1,8 @@
+---
+folder_id: REPLACE_WITH_FOLDER_ID
+subnet_id: REPLACE_WITH_SUBNET_ID
+zone: ru-central1-a
+image_id: REPLACE_WITH_PACKER_IMAGE_ID
+vm_name: lab13-dorosev
+ssh_public_key: '{{ playbook_dir }}/.local/lab13_ed25519.pub'
+ssh_private_key: '{{ playbook_dir }}/.local/lab13_ed25519'

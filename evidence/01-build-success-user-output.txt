@@ -1,0 +1,11 @@
+Фрагмент вывода ручной сборки, присланный пользователем 19.12.2026.
+Полный журнал успешного запуска локально не записывался.
+
+==> yandex.lab13: Connected to SSH!
+==> yandex.lab13: PLAY RECAP *********************************************************************
+==> yandex.lab13: default                    : ok=12   changed=9    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+==> yandex.lab13: Instance has been deleted!
+==> yandex.lab13: Success image create...
+==> yandex.lab13: Disk has been deleted!
+Build 'yandex.lab13' finished after 2 minutes 51 seconds.
+--> yandex.lab13: A disk image was created: lab13-dorosev-20261219192046 (id: fd8ulkucb7qrl015hscm) with family name lab13-dorosev

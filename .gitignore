@@ -1,0 +1,11 @@
+.venv/
+.tools/
+.local/
+*.auto.pkrvars.hcl
+variables.yml
+manifest.json
+__pycache__/
+*.pyc
+*.pem
+*.key
+evidence/01-build-network-error.txt
